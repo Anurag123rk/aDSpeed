@@ -104,7 +104,19 @@
   at(21500, () => { R.checks.buffering = { rate: rate(), cap: window.__store.local.learnedCap, rateEvents: R.rateEvents }; R.stopSim(); document.getElementById('adText').style.display = 'none'; });
   // Safety net: something leaves content at 0.25x outside an ad; it should be healed to 1.5x.
   at(23000, () => { v.playbackRate = 0.25; });
-  at(25500, () => { R.checks.healed = rate(); R.done = true; });
+  at(25500, () => { R.checks.healed = rate(); });
+  // Break 4: a player that remembers mute. It sees AdSpeed mute the ad, stores "muted",
+  // and re-applies it to the show 600 ms after the ad ends - after AdSpeed already unmuted.
+  let playerPref = false, adOn = false;
+  v.addEventListener('volumechange', () => { if (adOn) playerPref = v.muted; });
+  at(26000, () => { adOn = true; document.getElementById('adText').style.display = 'block'; });
+  at(28000, () => { R.checks.ad4Muted = v.muted; });
+  at(29000, () => {
+    adOn = false;
+    document.getElementById('adText').style.display = 'none';
+    setTimeout(() => { v.muted = playerPref; R.checks.playerReMuted = v.muted; }, 600);
+  });
+  at(31000, () => { R.checks.afterPlayerReMute = { muted: v.muted, rate: rate() }; R.done = true; });
   at(23000, () => { R.checks.afterAd3 = { rate: rate(), badge: badgeOn(), stats: { ...window.__store.local.stats } }; });
 </script>
 </body>

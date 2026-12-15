@@ -72,7 +72,13 @@
     userRateMax: 4,
     userRateStableMs: 1000,
     postAdCooldownMs: 3000,    // ignore rates right after a break while the player settles
-    healLowRateMs: 1500,       // content stuck below userRateMin this long -> put the user's speed back
+    healLowRateMs: 1500,
+    // Mute guard. Players often remember mute themselves: when we mute an ad, the player may
+    // store "muted" and re-apply it to the show after we unmuted. For this long after each break,
+    // any mute the user did not cause (no click/key just before) is undone.
+    muteGuardMs: 8000,
+    userInputWindowMs: 1200,   // a volume/mute change this soon after a click or key is the user's
+    userMuteStableMs: 2000,    // otherwise a mute state must hold this long to count as the user's       // content stuck below userRateMin this long -> put the user's speed back
     maxTextNodes: 2500         // text nodes checked per scan
   };
 
@@ -172,10 +178,17 @@
     stallMs: 0,
     okMs: 0,
     govLastMedia: undefined,
-    hit: null,
+    hit: null,                    // cached detection hit: { label, still: () => boolean }
     rateSeen: { rate: -1, since: 0 },
     lowRateSince: 0,
-    adEndedAt: -1e9,                    // cached detection hit: { label, still: () => boolean }
+    adEndedAt: -1e9,
+    userMuted: null,              // the user's own mute choice, learned outside ads (null = unknown)
+    userVolume: null,
+    muteSeen: { muted: null, since: 0 },
+    lastUserInput: -1e9,
+    weMuted: false,               // we muted something during the current/last break
+    preAdMuted: null,             // mute state before this break, the fallback when userMuted is unknown
+    muteGuardUntil: 0,
     href: location.href,
     showKey: '',
     videoCacheAt: 0,
@@ -516,9 +529,10 @@
     const isContentEl = v === state.contentVideo;
     state.originals.set(v, {
       rate: isContentEl ? state.contentRate : sanitizeRate(v.playbackRate),
-      muted: v.muted,
-      volume: v.volume
+      muted: state.userMuted ?? v.muted,
+      volume: state.userVolume ?? v.volume
     });
+    if (state.preAdMuted === null) state.preAdMuted = state.originals.get(v).muted;
   }
 
   const plausibleUserRate = (r) => r >= CONFIG.userRateMin && r <= CONFIG.userRateMax;
@@ -554,6 +568,39 @@
     }
   }
 
+  const recentUserInput = (now) => now - state.lastUserInput < CONFIG.userInputWindowMs;
+
+  /** Outside ads: learn whether the user wants sound. A change right after a click/key counts at once. */
+  function learnUserMute(v, now) {
+    if (v.muted !== state.muteSeen.muted) state.muteSeen = { muted: v.muted, since: now };
+    if (recentUserInput(now)) {
+      state.userMuted = v.muted;
+      if (v.volume > 0) state.userVolume = v.volume;
+      return;
+    }
+    if (now < state.muteGuardUntil) return; // the player may still be re-applying ad state
+    if (now - state.muteSeen.since >= CONFIG.userMuteStableMs) {
+      state.userMuted = v.muted;
+      if (v.volume > 0) state.userVolume = v.volume;
+    }
+  }
+
+  /** After a break we muted: undo a mute the user did not ask for (the player re-applying our ad mute). */
+  function guardMute(v, now) {
+    if (!state.weMuted || now >= state.muteGuardUntil || (state.userMuted ?? state.preAdMuted) !== false) return;
+    if (recentUserInput(now)) return; // the user is touching the controls: leave it
+    let fixed = false;
+    if (v.muted) {
+      v.muted = false;
+      fixed = true;
+    }
+    if (v.volume === 0 && state.userVolume) {
+      v.volume = state.userVolume;
+      fixed = true;
+    }
+    if (fixed) log('player re-muted the show after the ad; unmuted');
+  }
+
   function targetRate(v) {
     const target = clamp(settings.speed, 1, CONFIG.maxRate);
     if (settings.style !== 'natural' || target <= 1) return target;
@@ -584,7 +631,10 @@
 
   function accelerate(v, now) {
     captureOriginal(v);
-    if (settings.muteAds && !v.muted) v.muted = true;
+    if (settings.muteAds && !v.muted) {
+      v.muted = true;
+      state.weMuted = true;
+    }
     if (!settings.muteAds) {
       const orig = state.originals.get(v);
       if (orig && v.muted !== orig.muted) v.muted = orig.muted; // mute toggled off mid-ad
@@ -702,6 +752,7 @@
       applyRate(v, sanitizeRate(state.contentRate));
     }
     state.originals.clear();
+    if (state.weMuted) state.muteGuardUntil = performance.now() + CONFIG.muteGuardMs;
   }
 
   /* ------------------------------------------------------------------ */
@@ -713,6 +764,8 @@
     state.breakSaved = 0;
     state.reapplyCount = 0;
     state.lastReapply = 0;
+    state.weMuted = false;
+    state.preAdMuted = null;
     state.lastMedia = new WeakMap(); // no carry-over from the previous break
     // Start from what this machine managed last time, one step higher so it can find its limit again.
     const target = clamp(settings.speed, 1, CONFIG.maxRate);
@@ -911,6 +964,8 @@
         restoreAll();
         hideBadge();
         state.lastMedia = new WeakMap(); // no time-saved credit across the gap
+      } else {
+        guardMute(video, now); // released inside a break (ad UI flicker): keep the show audible
       }
     } else {
       // Outside ads, learn which element holds content and at what speed the user watches it.
@@ -919,6 +974,8 @@
         learnContentRate(video, now);
       }
       if (video === state.contentVideo) healContentRate(video, now);
+      learnUserMute(video, now);
+      guardMute(video, now);
     }
 
     state.lastTickWall = now;
@@ -961,6 +1018,16 @@
   }
 
   function wireDom() {
+    // Only real (trusted) input counts as the user's intent. Capture phase so the player cannot swallow it.
+    const markInput = (e) => {
+      if (e.isTrusted && !(e.target && e.target.closest && e.target.closest(DETECTORS.selfSelector))) {
+        state.lastUserInput = performance.now();
+      }
+    };
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((ev) =>
+      window.addEventListener(ev, markInput, { capture: true, passive: true })
+    );
+
     // New players arrive with SPA navigation: drop the video cache and scan soon.
     let pending = false;
     const mo = new MutationObserver(() => {

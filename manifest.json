@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AdSpeed",
   "short_name": "AdSpeed",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Plays JioHotstar ads faster (up to 16×) instead of blocking them, then restores your normal playback. Unofficial; not affiliated with JioStar.",
   "icons": {
     "16": "icons/icon16.png",

@@ -48,7 +48,7 @@ try {
     ws.addEventListener('message', on);
     ws.send(JSON.stringify({ id: my, method, params }));
   });
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 90; i++) {
     await sleep(500);
     const r = await call('Runtime.evaluate', { expression: 'JSON.stringify(window.__results)', returnByValue: true });
     const out = r?.result?.value && JSON.parse(r.result.value);
