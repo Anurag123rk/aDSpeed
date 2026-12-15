@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AdSpeed</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="panel">
+    <header class="top">
+      <div class="brand">
+        <img src="icons/icon32.png" alt="" width="22" height="22">
+        <span>AdSpeed</span>
+      </div>
+      <label class="switch" title="Turn AdSpeed on or off (Alt+Shift+A)">
+        <input type="checkbox" id="enabled" aria-label="AdSpeed enabled">
+        <span class="track"><span class="thumb"></span></span>
+      </label>
+    </header>
+
+    <section class="card" id="speedCard">
+      <div class="row between">
+        <label for="speed" class="label">Ad speed</label>
+        <output id="speedValue" class="speed-value" for="speed">16×</output>
+      </div>
+      <input type="range" id="speed" min="1" max="16" step="1" value="16">
+      <div class="ticks" aria-hidden="true"><span>1×</span><span>4×</span><span>8×</span><span>12×</span><span>16×</span></div>
+      <p class="hint">Higher speeds finish ads sooner. Lower speeds feel closer to normal viewing.</p>
+    </section>
+
+    <section class="card">
+      <div class="label">Speed style</div>
+      <div class="segmented" role="radiogroup" aria-label="Speed style">
+        <button type="button" role="radio" data-style="natural" aria-checked="true">Natural</button>
+        <button type="button" role="radio" data-style="max" aria-checked="false">Max</button>
+      </div>
+      <p class="hint" id="styleDesc">Ramps up like holding a speed key, wobbles a little, eases off at the end.</p>
+
+      <div class="divider"></div>
+
+      <label class="row between toggle-row">
+        <span>Show on-screen badge</span>
+        <span class="switch small">
+          <input type="checkbox" id="showBadge">
+          <span class="track"><span class="thumb"></span></span>
+        </span>
+      </label>
+      <label class="row between toggle-row">
+        <span>Mute ads while fast</span>
+        <span class="switch small">
+          <input type="checkbox" id="muteAds">
+          <span class="track"><span class="thumb"></span></span>
+        </span>
+      </label>
+      <label class="row between toggle-row" id="showRow" hidden>
+        <span class="show-text">Pause on <strong id="showName">this show</strong></span>
+        <span class="switch small">
+          <input type="checkbox" id="showDisabled">
+          <span class="track"><span class="thumb"></span></span>
+        </span>
+      </label>
+    </section>
+
+    <section class="card stats">
+      <div class="row between">
+        <div class="label">Time saved</div>
+        <button type="button" id="reset" class="link">Reset</button>
+      </div>
+      <div class="saved" id="timeSaved">0m</div>
+      <div class="sub" id="breaks">0 ad breaks fast-forwarded</div>
+    </section>
+
+    <footer>
+      <span>Ads still play, just faster.</span>
+      <kbd>Alt+Shift+A</kbd>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

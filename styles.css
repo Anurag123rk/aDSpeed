@@ -1,0 +1,92 @@
+/* AdSpeed on-screen badge and toast. Injected into Hotstar pages.
+   Every rule is scoped to an #adspeed-* id so nothing leaks into the site. */
+
+#adspeed-badge,
+#adspeed-toast {
+  all: initial;
+  position: fixed !important;
+  z-index: 2147483647 !important;
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+  color: #fff !important;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+#adspeed-badge {
+  top: 20px;
+  right: 20px;
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 6px 9px;
+  border-radius: 999px;
+  background: rgba(14, 14, 22, 0.82) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transform: scale(0.92);
+}
+
+#adspeed-badge.adspeed-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1);
+}
+
+#adspeed-badge.adspeed-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+#adspeed-badge svg {
+  width: 16px;
+  height: 16px;
+  fill: #7c9cff;
+  flex: none;
+}
+
+#adspeed-badge .adspeed-rate {
+  font: 700 15px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  min-width: 2.6em;
+}
+
+#adspeed-badge .adspeed-label {
+  font: 600 10px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.08em;
+  color: #0e0e16;
+  background: #ffcc4d;
+  border-radius: 4px;
+  padding: 3px 5px;
+}
+
+#adspeed-toast {
+  left: 50%;
+  bottom: 12%;
+  transform: translate(-50%, 8px);
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: rgba(14, 14, 22, 0.88) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font: 600 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+}
+
+#adspeed-toast.adspeed-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #adspeed-badge,
+  #adspeed-toast {
+    transition: none;
+  }
+}

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AdSpeed harness</title>
+<link rel="stylesheet" href="../../styles.css">
+<style>
+  body { background:#111; color:#eee; font-family:sans-serif; margin:0; }
+  #player { position:relative; width:900px; height:506px; margin:20px; }
+  video { width:100%; height:100%; background:#000; display:block; }
+  .overlay { position:absolute; top:12px; left:12px; padding:4px 8px; background:#fc0; color:#000; display:none; }
+  .upsell { position:absolute; bottom:12px; right:12px; }
+</style>
+</head>
+<body>
+<!--
+  Offline test for content.js: no extension install, no Hotstar account.
+  A storage stub stands in for the extension APIs, a silent WAV stands in for the stream,
+  and two overlays fake the ad UI (one by text, one by class name).
+  Run: node tools/test/run.mjs   Results land in window.__results.
+-->
+<div id="player">
+  <video id="v" src="silence.wav" preload="auto"></video>
+  <div class="_h4x9 overlay" id="adText">Ad · 0:15</div>
+  <div class="player-ad-countdown overlay" id="adClass">15</div>
+  <button class="upsell">Go Ad-Free</button>
+</div>
+<script>
+  // Minimal stand-in for chrome.storage / runtime.
+  const store = { sync: { enabled: true, speed: 16, style: 'natural', showBadge: true, muteAds: true, disabledShows: [] }, local: {} };
+  const listeners = [];
+  const area = (name) => ({
+    async get(keys) {
+      const s = store[name];
+      if (keys == null) return { ...s };
+      if (typeof keys === 'string') return keys in s ? { [keys]: s[keys] } : {};
+      if (Array.isArray(keys)) return Object.fromEntries(keys.filter((k) => k in s).map((k) => [k, s[k]]));
+      return Object.fromEntries(Object.entries(keys).map(([k, d]) => [k, k in s ? s[k] : d]));
+    },
+    async set(obj) {
+      const changes = {};
+      for (const [k, v] of Object.entries(obj)) { changes[k] = { oldValue: store[name][k], newValue: v }; store[name][k] = v; }
+      listeners.forEach((l) => l(changes, name));
+    }
+  });
+  window.browser = {
+    runtime: { getManifest: () => ({}), onMessage: { addListener() {} } },
+    storage: { sync: area('sync'), local: area('local'), onChanged: { addListener: (l) => listeners.push(l) } }
+  };
+  window.__store = store;
+</script>
+<script src="../../content.js"></script>
+<script>
+  const v = document.getElementById('v');
+  const R = (window.__results = { samples: [], checks: {}, done: false });
+  const at = (ms, fn) => setTimeout(fn, ms);
+  const rate = () => Math.round(v.playbackRate * 100) / 100;
+  const badgeOn = () => !!document.querySelector('#adspeed-badge.adspeed-visible');
+  let t0 = performance.now();
+  setInterval(() => R.samples.push([Math.round(performance.now() - t0), rate(), v.muted, badgeOn()]), 250);
+
+  v.play().then(() => { v.playbackRate = 1.5; }).catch((e) => (R.playError = String(e)));
+
+  at(1800, () => {
+    R.checks.beforeAd = { rate: rate(), badge: badgeOn() };
+    // Repro of the 0.25x bug: the player zeroes the rate while loading the ad, before detection fires.
+    v.playbackRate = 0;
+    setTimeout(() => { v.playbackRate = 1; }, 300);
+    document.getElementById('adText').style.display = 'block';
+  });
+  at(4000, () => { R.checks.natural2s = rate(); v.playbackRate = 1; });           // player fights back
+  at(4700, () => { R.checks.afterFight = rate(); });
+  at(6000, () => { R.checks.duringAd1 = { rate: rate(), muted: v.muted, badge: badgeOn() }; document.getElementById('adText').style.display = 'none'; });
+  at(6300, () => { R.checks.released300msAfterAd1 = { rate: rate(), badge: badgeOn() }; });
+  at(8000, () => {
+    R.checks.afterAd1 = { rate: rate(), muted: v.muted, badge: badgeOn(), stats: { ...window.__store.local.stats } };
+    window.browser.storage.sync.set({ style: 'max', speed: 8 });
+    document.getElementById('adClass').style.display = 'block';
+  });
+  at(9000, () => { R.checks.max1s = rate(); });
+  at(10000, () => { window.browser.storage.sync.set({ enabled: false }); });
+  at(10600, () => { R.checks.disabledMidAd = { rate: rate(), muted: v.muted }; window.browser.storage.sync.set({ enabled: true }); });
+  at(11500, () => { R.checks.reenabled = rate(); document.getElementById('adClass').style.display = 'none'; });
+  at(11800, () => { R.checks.released300msAfterAd2 = { rate: rate(), badge: badgeOn() }; });
+  at(13500, () => {
+    R.checks.afterAd2 = { rate: rate(), muted: v.muted, badge: badgeOn(), stats: { ...window.__store.local.stats } };
+    // Break 3: a Shaka-like player that cannot sustain more than 6x. It zeroes the rate to "buffer",
+    // then restores the last rate 300 ms later. The old code fought this in a tight loop.
+    window.browser.storage.sync.set({ style: 'max', speed: 16 });
+    let last = 1, sim = true;
+    R.rateEvents = 0;
+    v.addEventListener('ratechange', () => {
+      R.rateEvents++;
+      if (!sim) return;
+      if (v.playbackRate > 0) last = v.playbackRate;
+      if (v.playbackRate > 6) {
+        setTimeout(() => { v.playbackRate = 0; }, 30);
+        setTimeout(() => { if (v.playbackRate === 0) v.playbackRate = last; }, 330);
+      }
+    });
+    R.stopSim = () => (sim = false);
+    document.getElementById('adText').style.display = 'block';
+  });
+  at(21500, () => { R.checks.buffering = { rate: rate(), cap: window.__store.local.learnedCap, rateEvents: R.rateEvents }; R.stopSim(); document.getElementById('adText').style.display = 'none'; });
+  // Safety net: something leaves content at 0.25x outside an ad; it should be healed to 1.5x.
+  at(23000, () => { v.playbackRate = 0.25; });
+  at(25500, () => { R.checks.healed = rate(); R.done = true; });
+  at(23000, () => { R.checks.afterAd3 = { rate: rate(), badge: badgeOn(), stats: { ...window.__store.local.stats } }; });
+</script>
+</body>
+</html>
